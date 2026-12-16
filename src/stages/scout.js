@@ -176,5 +176,5 @@ export function branchFragment(name) {
 
 /** The isolated branch for a dependency: `nightshift/dep-<pkg>` by default. */
 export function branchFor(name, prefix = "nightshift/dep") {
-  return `${prefix.replace(/\/+$/, "")}-${branchFragment(name)}`;
+  return `${prefix.replace(/\/$/, "")}-${branchFragment(name)}`;
 }

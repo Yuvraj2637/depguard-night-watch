@@ -40,11 +40,11 @@ export function loadDotEnv(file = join(PROJECT_ROOT, ".env"), env = process.env)
   for (const rawLine of readFileSync(file, "utf8").split(/\r?\n/)) {
     const line = rawLine.trim();
     if (line === "" || line.startsWith("#")) continue;
-    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^#]*)$/.exec(line);
     if (!match) continue;
     const [, key, rawValue] = match;
     let value = rawValue.trim();
-    const quoted = /^(['"])([\s\S]*)\1$/.exec(value);
+    const quoted = /^(['"])([\s\S]*?)\1$/.exec(value);
     value = quoted ? quoted[2] : value.replace(/\s+#.*$/, "");
     loaded[key] = value;
     if (env[key] === undefined) env[key] = value;

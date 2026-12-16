@@ -5,14 +5,14 @@
  */
 
 export function sonarGateUrl({ host = "https://sonarcloud.io", projectKey, branch }) {
-  const base = host.replace(/\/+$/, "");
+  const base = host.replace(/\/$/, "");
   const params = new URLSearchParams({ projectKey });
   if (branch) params.set("branch", branch);
   return `${base}/api/qualitygates/project_status?${params.toString()}`;
 }
 
 export function sonarDashboardUrl({ host = "https://sonarcloud.io", projectKey, branch }) {
-  const base = host.replace(/\/+$/, "");
+  const base = host.replace(/\/$/, "");
   const params = new URLSearchParams({ id: projectKey });
   if (branch) params.set("branch", branch);
   return `${base}/dashboard?${params.toString()}`;

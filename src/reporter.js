@@ -70,7 +70,7 @@ export function collectReportData({ config, runState, generatedAt = new Date().t
       projectKey: config.sonar.projectKey,
       organization: config.sonar.organization,
       mode: config.sonar.mode,
-      dashboard: `${config.sonar.host.replace(/\/+$/, "")}/dashboard?id=${encodeURIComponent(config.sonar.projectKey)}`
+      dashboard: `${config.sonar.host.replace(/\/$/, "")}/dashboard?id=${encodeURIComponent(config.sonar.projectKey)}`
     },
     scan: scan
       ? {
