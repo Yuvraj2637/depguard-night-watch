@@ -1,0 +1,31 @@
+{
+  "name": "depguard-night-watch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DepGuard Night Watch: a crash-safe four-stage Omega agent workflow that upgrades dependencies overnight and reports in the morning.",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node src/run.js",
+    "start:fresh": "node src/run.js --fresh",
+    "status": "node src/run.js --status",
+    "test": "node --test test/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Yuvraj2637/depguard-night-watch.git"
+  },
+  "keywords": [],
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/Yuvraj2637/depguard-night-watch/issues"
+  },
+  "homepage": "https://github.com/Yuvraj2637/depguard-night-watch#readme",
+  "dependencies": {
+    "@future-agi/omega-core": "^1.4.2",
+    "@future-agi/omega-memory": "^1.4.2",
+    "@future-agi/omega-sdk": "^1.4.2"
+  }
+}
