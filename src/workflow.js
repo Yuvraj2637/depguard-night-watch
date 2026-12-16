@@ -206,11 +206,7 @@ export async function runNightShift({
   const baseBranch = repoInfo.baseBranch;
 
   const queue = new DependencyQueue({ memoryFile: config.paths.memoryFile, mirrorFile: config.paths.queueFile });
-  if (!resuming) {
-    await queue.load();
-  } else {
-    await queue.load();
-  }
+  await queue.load();
 
   const journal = new StepJournal({ clock, file: config.paths.journalFile });
   const runState = new RunStateStore({ file: config.paths.runStateFile, clock });
