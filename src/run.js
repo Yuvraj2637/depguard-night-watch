@@ -4,14 +4,26 @@ import { join } from "node:path";
 import { PROJECT_ROOT, loadConfig, loadDotEnv } from "./config.js";
 import { readJson } from "./util/json.js";
 import { runNightShift, detectResume } from "./workflow.js";
+import { runOvernight } from "./overnight.js";
 
 /** Parse CLI flags. Keeps it dependency-free and predictable. */
 export function parseArgs(argv) {
-  const options = { fresh: false, status: false, help: false, configOverrides: {} };
+  const options = {
+    fresh: false,
+    status: false,
+    help: false,
+    overnight: false,
+    durationHours: 6.5,
+    intervalMs: 30 * 60 * 1000,
+    configOverrides: {}
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--fresh") options.fresh = true;
     else if (arg === "--status") options.status = true;
+    else if (arg === "--overnight") options.overnight = true;
+    else if (arg === "--duration-hours") options.durationHours = Number(argv[++i]);
+    else if (arg === "--interval-ms") options.intervalMs = Number(argv[++i]);
     else if (arg === "--help" || arg === "-h") options.help = true;
     else if (arg === "--dry-run") options.configOverrides.dryRun = true;
     else if (arg === "--runs-dir") options.configOverrides.runsDir = argv[++i];
@@ -35,6 +47,9 @@ Usage: node src/run.js [options]
 Options:
   --fresh                discard saved checkpoint/state and start a new run
   --status               print saved run state, queue and checkpoint summary
+  --overnight            run in a crash-safe watch loop for 6.5 hours (for unattended night shift)
+  --duration-hours <n>   override overnight watch duration in hours (default 6.5)
+  --interval-ms <ms>     sleep interval between overnight cycles (default 1800000)
   --dry-run              skip the coding agent and commits; still scans, plans, tests and reports
   --runs-dir <dir>       where runs/, state, logs and reports are written (default ./runs)
   --target <dir>         target repository to upgrade (default ./sample-target-app)
@@ -109,6 +124,19 @@ async function main() {
   if (options.status) {
     printStatus(config);
     return 0;
+  }
+
+  if (options.overnight) {
+    const overnight = await runOvernight({
+      config,
+      fresh: options.fresh,
+      durationHours: options.durationHours,
+      intervalMs: options.intervalMs
+    });
+    console.log("");
+    console.log(`Overnight watch ${overnight.state.status} after ${overnight.state.cycle} cycle(s).`);
+    console.log(`Morning report: ${config.paths.reportMd}\nHTML report:    ${config.paths.reportHtml}`);
+    return overnight.ok ? 0 : 1;
   }
 
   const result = await runNightShift({ config, fresh: options.fresh });

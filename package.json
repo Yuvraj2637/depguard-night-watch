@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node src/run.js",
     "start:fresh": "node src/run.js --fresh",
+    "start:overnight": "node src/run.js --overnight",
     "status": "node src/run.js --status",
     "test": "node --test test/"
   },
