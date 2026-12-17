@@ -79,7 +79,11 @@ export async function runOvernight({
       resumeExistingRun: !cycleFresh && resumed
     });
 
-    lastResult = await runShiftFn({ config, fresh: cycleFresh ? true : fresh });
+    lastResult = await runShiftFn({
+      config,
+      fresh: cycleFresh ? true : fresh,
+      preserveLog: cycleFresh
+    });
     const sonar = await checkSonarFn({ sonar: config.sonar });
     log.info("overnight", `cycle ${state.cycle} complete`, {
       shiftStatus: lastResult?.status ?? "unknown",

@@ -35,19 +35,20 @@ import { compareSemver } from "./semver.js";
 const EMPTY_INPUT_SCHEMA = { type: "object", properties: {}, additionalProperties: true };
 
 /** Files removed by `--fresh` before a clean run starts. */
-function clearRunArtifacts(paths) {
-  for (const file of [
+function clearRunArtifacts(paths, { preserveLog = false } = {}) {
+  const files = [
     paths.checkpointFile,
     paths.journalFile,
     paths.runStateFile,
     paths.queueFile,
     paths.memoryFile,
-    paths.logFile,
+    ...(preserveLog ? [] : [paths.logFile]),
     paths.reportMd,
     paths.reportHtml,
     join(paths.stateDir, "scan.json"),
     join(paths.stateDir, "results.json")
-  ]) {
+  ];
+  for (const file of files) {
     rmSync(file, { force: true });
   }
   rmSync(paths.prDir, { recursive: true, force: true });
@@ -169,13 +170,14 @@ export async function runNightShift({
   modelProvider = undefined,
   clock = () => new Date(),
   fresh = false,
+  preserveLog = false,
   logSink = null,
   beforeNode = null
 }) {
   mkdirSync(config.paths.runsDir, { recursive: true });
   mkdirSync(config.paths.stateDir, { recursive: true });
   mkdirSync(config.paths.prDir, { recursive: true });
-  if (fresh) clearRunArtifacts(config.paths);
+  if (fresh) clearRunArtifacts(config.paths, { preserveLog });
 
   const log = new NightLog({ file: config.paths.logFile, clock, sink: logSink });
   const detected = detectResume(config.paths);
