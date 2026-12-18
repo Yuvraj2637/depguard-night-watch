@@ -21,10 +21,9 @@ export function chooseNext(queueState) {
 export function buildUpgradePlan(item, { branch, baseBranch, testCommand, maxAttempts = 3 }) {
   const major = isMajorUpgrade(item.current, item.latest);
   const steps = [];
-  steps.push(`Inspect \`${item.name}\` and read its release notes between ${item.current} and ${item.latest}.`);
-  steps.push(`Update \`${item.name}\` to ${item.latest} in package.json (declared range: ${item.declaredRange ?? "not declared directly"}).`);
-  steps.push("Refresh package-lock.json and installed dependencies with `npm install --no-audit --no-fund`.");
-  steps.push(`Run \`${testCommand}\` and fix every failing test or error the upgrade caused.`);
+  steps.push(`Update \`${item.name}\` to \`^${item.latest}\` in package.json (declared range: ${item.declaredRange ?? "not declared directly"}).`);
+  steps.push("Do NOT run `npm install` or fetch external URLs — the Upgrader runner executes `npm install` and `" + testCommand + "` immediately after you finish.");
+  steps.push(`Inspect the codebase and update any call sites or tests only if ${item.current} -> ${item.latest} introduces breaking changes.`);
   if (major) steps.push(`Major version jump ${item.current} -> ${item.latest}: expect breaking API changes and update call sites.`);
   if (item.severity) steps.push(`This update resolves a ${item.severity} security advisory reported by npm audit; confirm the vulnerable code path is gone.`);
   if (item.kind === "dev") steps.push("This is a dev dependency; avoid runtime changes unless the tests require them.");

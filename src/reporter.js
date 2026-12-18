@@ -2,6 +2,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readJson, writeTextAtomic } from "./util/json.js";
 
+function formatCaveat(caveat) {
+  if (typeof caveat === "string") return caveat;
+  if (caveat && typeof caveat === "object") {
+    return caveat.message ?? caveat.reason ?? JSON.stringify(caveat);
+  }
+  return String(caveat ?? "");
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -152,7 +160,7 @@ export function renderMarkdown(data) {
       if (p.failureCode || p.status === "failed") {
         lines.push(`- Failure (${p.failureCode ?? "unknown"}): ${p.failureReason ?? "no detail recorded"}`);
       }
-      for (const caveat of p.caveats ?? []) lines.push(`- Caveat: ${caveat}`);
+      for (const caveat of p.caveats ?? []) lines.push(`- Caveat: ${formatCaveat(caveat)}`);
       if (p.prFile) lines.push(`- PR summary draft: \`${p.prFile}\``);
       if (p.message) lines.push(`- Outcome: ${p.message}`);
     }
@@ -194,7 +202,7 @@ export function renderHtml(data) {
       if (p.tests) lines.push(`<li><strong>Tests:</strong> ${p.tests.ok ? "passed" : "failed"}${p.tests.dryRun ? " (dry-run)" : ""} — ${escapeHtml(p.tests.summary ?? "")}</li>`);
       if (p.sonar) lines.push(`<li><strong>Sonar gate:</strong> ${escapeHtml(p.sonar.state)}${p.sonar.status ? ` (${escapeHtml(p.sonar.status)})` : ""} — ${escapeHtml(p.sonar.message)}</li>`);
       if (p.failureCode || p.status === "failed") lines.push(`<li><strong>Failure (${escapeHtml(p.failureCode ?? "unknown")}):</strong> ${escapeHtml(p.failureReason ?? "no detail recorded")}</li>`);
-      for (const caveat of p.caveats ?? []) lines.push(`<li><strong>Caveat:</strong> ${escapeHtml(caveat)}</li>`);
+      for (const caveat of p.caveats ?? []) lines.push(`<li><strong>Caveat:</strong> ${escapeHtml(formatCaveat(caveat))}</li>`);
       if (p.prFile) lines.push(`<li><strong>PR summary draft:</strong> <code>${escapeHtml(p.prFile)}</code></li>`);
       if (p.message) lines.push(`<li><strong>Outcome:</strong> ${escapeHtml(p.message)}</li>`);
       return `<div class="card">
