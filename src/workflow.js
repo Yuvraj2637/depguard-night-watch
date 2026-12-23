@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   AgentWorkflowRunner,
@@ -490,6 +490,14 @@ export async function runNightShift({
     await runState.save();
     writeMorningReport({ config: runConfig, runState: runState.state, generatedAt: clock().toISOString() });
     return { ok: false, status: output.status, error, runId, resumed: resuming, steps: output.steps?.map((s) => ({ nodeId: s.nodeId, status: s.status })) };
+  }
+
+  if (!existsSync(config.paths.reportMd)) {
+    const error = `workflow ended without writing morning report at ${config.paths.reportMd}`;
+    log.error("runner", error);
+    runState.state = { ...runState.state, status: "failed", error, finishedAt: clock().toISOString() };
+    await runState.save();
+    return { ok: false, status: "failed", error, runId, resumed: resuming, log: config.paths.logFile };
   }
 
   log.info("runner", "workflow finished successfully", {

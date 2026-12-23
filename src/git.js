@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const GIT_IDENTITY = ["-c", "user.name=DepGuard Night Watch", "-c", "user.email=depguard-night-watch@users.noreply.github.com"];
@@ -63,6 +63,17 @@ export function createGit({ exec, repo, log = null }) {
     }
   }
 
+  function ensureGitExclude() {
+    const excludeFile = join(repo, ".git", "info", "exclude");
+    mkdirSync(join(repo, ".git", "info"), { recursive: true });
+    const existing = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
+    const lines = new Set(existing.split(/\r?\n/).map((l) => l.trim()).filter(Boolean));
+    const additions = ["node_modules/", ".DS_Store"].filter((entry) => !lines.has(entry));
+    if (additions.length === 0) return;
+    const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
+    writeFileSync(excludeFile, `${existing}${prefix}${additions.join("\n")}\n`, "utf8");
+  }
+
   /**
    * Make sure `repo` is a git repository with at least one commit and a known
    * base branch. The sample target app ships as plain files, so the first run
@@ -76,6 +87,7 @@ export function createGit({ exec, repo, log = null }) {
       created = true;
       log?.info?.("git", `initialized git repository in ${repo} on ${baseBranch}`);
     }
+    ensureGitExclude();
     await ensureIdentity();
 
     if (!(await headExists())) {
@@ -118,9 +130,10 @@ export function createGit({ exec, repo, log = null }) {
   }
 
   async function commitAll(message) {
+    ensureGitExclude();
     const dirty = (await statusPorcelain()).filter((line) => !isIgnoredPath(line));
     if (dirty.length === 0) return { committed: false, files: [] };
-    const add = await run(["add", "-A", "--", ".", ":!node_modules", ":!*/node_modules", ":!.DS_Store"]);
+    const add = await run(["add", "-A"]);
     if (!add.ok) throw new Error(`git add failed: ${add.stderr.trim() || add.reason}`);
     const staged = await run(["diff", "--cached", "--name-only"]);
     if (!staged.ok || staged.stdout.trim() === "") return { committed: false, files: [] };

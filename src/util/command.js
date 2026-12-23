@@ -29,6 +29,7 @@ export async function runCommand(command, args = [], options = {}) {
         cwd,
         env,
         shell,
+        detached: process.platform !== "win32",
         stdio: ["pipe", "pipe", "pipe"],
         ...(signal ? { signal } : {})
       });
@@ -55,6 +56,14 @@ export async function runCommand(command, args = [], options = {}) {
     const timer = timeoutMs > 0
       ? setTimeout(() => {
           timedOut = true;
+          if (process.platform !== "win32" && child.pid) {
+            try {
+              process.kill(-child.pid, "SIGKILL");
+              return;
+            } catch {
+              // Fall back to direct child kill below.
+            }
+          }
           child.kill("SIGKILL");
         }, timeoutMs)
       : undefined;

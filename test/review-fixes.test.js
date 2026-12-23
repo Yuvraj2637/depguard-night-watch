@@ -107,3 +107,32 @@ test("terminateStaleWorker kills orphaned process and removes pid file", async (
   assert.equal(cleaned.killedPid, child.pid);
   assert.equal(existsSync(pidFile), false);
 });
+
+test("working agent commits upgrade cleanly even when .gitignore ignores node_modules", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    maxPackages: 1,
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const baseExec = createFakeExec({ audit: SAMPLE_AUDIT, outdated: SAMPLE_OUTDATED });
+  const workingExec = async (command, args = [], options = {}) => {
+    if (command === "tirion") {
+      // Also create an ignored node_modules entry to prove `git add -A` never fails on it.
+      mkdirSync(join(options.cwd, "node_modules", "ms"), { recursive: true });
+      writeFileSync(join(options.cwd, "node_modules", "ms", "index.js"), "module.exports = () => 1;\n", "utf8");
+    }
+    return await baseExec(command, args, options);
+  };
+
+  const result = await runNightShift({ config, exec: workingExec, fetchImpl: fakeSonarFetch("OK") });
+  assert.equal(result.ok, true);
+
+  const repo = join(config.paths.runsDir, "workspace", "repo");
+  const git = createGit({ exec: runCommand, repo });
+  const changed = await git.changedFiles("main", "nightshift/dep-ms");
+  assert.ok(changed.includes("package.json"), "commit must include package.json");
+  assert.equal(changed.some((f) => f.includes("node_modules")), false, "commit must exclude node_modules");
+
+  const md = readFileSync(config.paths.reportMd, "utf8");
+  assert.match(md, /Passed: \*\*1\*\*/);
+  assert.match(md, /### ms — ✅ passed/);
+});

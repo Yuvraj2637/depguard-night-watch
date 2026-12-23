@@ -17,9 +17,9 @@ export function clearActiveWorker(file) {
   rmSync(file, { force: true });
 }
 
-function isPidAlive(pid) {
+function isTargetAlive(target) {
   try {
-    process.kill(pid, 0);
+    process.kill(target, 0);
     return true;
   } catch (error) {
     return error?.code === "EPERM";
@@ -32,8 +32,8 @@ function sleep(ms) {
 
 /**
  * If an active-worker PID file exists from an interrupted run and that process
- * is still running, send SIGTERM, wait briefly, then SIGKILL if still alive.
- * Always removes the PID file afterward.
+ * (or its process group) is still running, send SIGTERM, wait briefly, then
+ * SIGKILL if still alive. Always removes the PID file afterward.
  */
 export async function terminateStaleWorker(file, log = null, { waitMs = 500 } = {}) {
   if (!file) return { cleaned: false };
@@ -44,30 +44,32 @@ export async function terminateStaleWorker(file, log = null, { waitMs = 500 } = 
   }
 
   const { pid, command, branch, packageName } = record;
-  if (pid === process.pid || !isPidAlive(pid)) {
+  const groupTarget = process.platform !== "win32" ? -pid : pid;
+  const target = process.platform !== "win32" && isTargetAlive(groupTarget) ? groupTarget : pid;
+  if (pid === process.pid || !isTargetAlive(target)) {
     clearActiveWorker(file);
     return { cleaned: false, stalePid: pid };
   }
 
-  log?.warn?.("runner", `terminating orphaned worker process ${pid} before resuming`, {
-    pid, command, branch, packageName
+  log?.warn?.("runner", `terminating orphaned worker process ${pid} (target ${target}) before resuming`, {
+    pid, target, command, branch, packageName
   });
 
   try {
-    process.kill(pid, "SIGTERM");
+    process.kill(target, "SIGTERM");
   } catch {
     // Already exited between check and signal.
   }
 
   const deadline = Date.now() + waitMs;
-  while (Date.now() < deadline && isPidAlive(pid)) {
+  while (Date.now() < deadline && isTargetAlive(target)) {
     await sleep(50);
   }
 
   let forced = false;
-  if (isPidAlive(pid)) {
+  if (isTargetAlive(target)) {
     try {
-      process.kill(pid, "SIGKILL");
+      process.kill(target, "SIGKILL");
       forced = true;
     } catch {
       // Already exited.
@@ -75,5 +77,5 @@ export async function terminateStaleWorker(file, log = null, { waitMs = 500 } = 
   }
 
   clearActiveWorker(file);
-  return { cleaned: true, killedPid: pid, forced };
+  return { cleaned: true, killedPid: pid, target, forced };
 }
