@@ -102,6 +102,7 @@ test("runOvernight archives cycle 1 commit and PR draft before cycle 2 fails and
       overrides: {
         runsDir: dir,
         maxPackages: 1,
+        fastPathUpgrade: false,
         targetRepo: new URL("../sample-target-app", import.meta.url).pathname
       }
     });
@@ -166,6 +167,7 @@ test("runOvernight resumes an interrupted cycle without repeating finished packa
       overrides: {
         runsDir: dir,
         maxPackages: 2,
+        fastPathUpgrade: false,
         targetRepo: new URL("../sample-target-app", import.meta.url).pathname
       }
     });

@@ -3,6 +3,7 @@ import { writeFileSync, existsSync, readFileSync } from "node:fs";
 import { StepJournal } from "../journal.js";
 import { branchFragment } from "./scout.js";
 import { clearActiveWorker, recordActiveWorker, terminateStaleWorker } from "../worker-pid.js";
+import { rangeForUpgrade, setDeclaredDependency } from "../workspace.js";
 
 /**
  * The Upgrader Worker stage. It does its work in independently journaled
@@ -80,9 +81,12 @@ export function createUpgrader({ config, exec, log, journal, clock = () => new D
     return { ok: run.ok, missingTool, exitCode: run.exitCode, reason: run.reason, summary, outputTail, durationMs: run.durationMs };
   }
 
-  async function runInstall({ item }) {
-    log.info("upgrader", `installing dependencies for ${item.name}`, { repo: config.targetRepo });
-    const run = await exec("npm", ["install", "--no-audit", "--no-fund"], { cwd: config.targetRepo, timeoutMs: config.installTimeoutMs });
+  async function runInstall({ item, targetSpec = null }) {
+    const args = targetSpec
+      ? ["install", "--no-audit", "--no-fund", targetSpec]
+      : ["install", "--no-audit", "--no-fund"];
+    log.info("upgrader", `installing dependencies for ${item.name}`, { repo: config.targetRepo, targetSpec });
+    const run = await exec("npm", args, { cwd: config.targetRepo, timeoutMs: config.installTimeoutMs });
     log[run.ok ? "info" : "warn"]("upgrader", "npm install finished", {
       ok: run.ok, exitCode: run.exitCode, reason: run.reason, durationMs: run.durationMs, package: item.name
     });
@@ -127,6 +131,68 @@ export function createUpgrader({ config, exec, log, journal, clock = () => new D
   async function run({ item, branch, plan, runId }) {
     const keyFor = (step) => StepJournal.key(runId, item.name, branch, step);
     const steps = {};
+
+    // Fast path (default): bump & install directly, run tests, and only invoke
+    // Tirion when tests fail — passing the failing test output straight into
+    // the repair prompt. Avoids burning 15 minutes of LLM time on clean bumps.
+    if (config.fastPathUpgrade && !config.dryRun) {
+      const bumpOutcome = await j.runOnce(keyFor("fast-bump"), async () => {
+        const nextRange = rangeForUpgrade({ previousRange: item.declaredRange, targetVersion: item.latest }) ?? item.latest;
+        const updated = setDeclaredDependency(config.targetRepo, item.name, nextRange);
+        log.info("upgrader", `fast-path bumped ${item.name} in package.json`, {
+          from: item.current,
+          to: item.latest,
+          range: nextRange,
+          updated: Boolean(updated)
+        });
+        return { ok: true, range: nextRange, updated: Boolean(updated) };
+      }, { meta: { name: item.name, step: "fast-bump", branch } });
+      steps.bump = bumpOutcome.value;
+
+      const targetSpec = `${item.name}@${item.latest}`;
+      const fastInstallOutcome = await j.runOnce(keyFor("fast-install"), () => runInstall({ item, targetSpec }), {
+        meta: { name: item.name, step: "fast-install", branch }
+      });
+      steps.install = fastInstallOutcome.value;
+      if (!steps.install.ok) {
+        return { ok: false, failedStep: "install", steps, summary: steps.install.summary };
+      }
+
+      const fastTestOutcome = await j.runOnce(keyFor("fast-test"), () => runTests({ item, branch }), {
+        meta: { name: item.name, step: "fast-test", branch }
+      });
+      steps.test = fastTestOutcome.value;
+      if (steps.test.ok) {
+        log.info("upgrader", `fast-path upgrade for ${item.name} passed tests; skipped coding agent`);
+        return { ok: true, fastPath: true, steps, summary: `fast-path upgrade verified for ${item.name} (tests passed without coding agent)` };
+      }
+
+      // Tests broke after bumping — hand the exact failure output to Tirion.
+      const repairPrompt = [
+        plan?.prompt ?? defaultPrompt(item, branch),
+        "",
+        `The package \`${item.name}\` has already been updated to ${item.latest} and installed, but \`${config.testCommand}\` failed.`,
+        "Fix the code or tests so they pass with the new version. Here is the test failure output:",
+        "```",
+        (steps.test.outputTail ?? "").slice(-2000),
+        "```"
+      ].join("\n");
+
+      log.warn("upgrader", `fast-path tests failed for ${item.name}; invoking coding agent to repair`);
+      const agentOutcome = await j.runOnce(keyFor("agent"), () => runAgent(repairPrompt, { branch, item }), {
+        meta: { name: item.name, step: "agent", branch }
+      });
+      steps.agent = agentOutcome.value;
+      if (agentOutcome.cached) log.info("upgrader", `resuming: coding agent step for ${item.name} already completed (journal)`);
+      if (!steps.agent.ok) return { ok: false, failedStep: "agent", steps, summary: steps.agent.summary };
+
+      const retestOutcome = await j.runOnce(keyFor("test"), () => runTests({ item, branch }), {
+        meta: { name: item.name, step: "test", branch }
+      });
+      steps.retest = retestOutcome.value;
+      if (!steps.retest.ok) return { ok: false, failedStep: "test", steps, summary: steps.retest.summary };
+      return { ok: true, fastPath: false, repairedByAgent: true, steps, summary: `upgrade repaired by coding agent and verified for ${item.name}` };
+    }
 
     const agentOutcome = await j.runOnce(keyFor("agent"), () => runAgent(plan?.prompt ?? defaultPrompt(item, branch), { branch, item }), {
       meta: { name: item.name, step: "agent", branch }

@@ -104,7 +104,7 @@ export function testConfig(tmpRoot, overrides = {}) {
   };
   const config = loadConfig({
     env: { PATH: process.env.PATH },
-    overrides: { runsDir: mkdtempSync(join(tmpRoot, "runs-")), maxPackages: 2, ...overrides, sonar }
+    overrides: { runsDir: mkdtempSync(join(tmpRoot, "runs-")), maxPackages: 2, fastPathUpgrade: false, ...overrides, sonar }
   });
   return config;
 }

@@ -106,6 +106,9 @@ export function loadConfig({ env = process.env, overrides = {}, root = PROJECT_R
     upgraderTimeoutMs: envNumber(env, "NIGHTSHIFT_UPGRADER_TIMEOUT_MS", 900_000),
     upgraderAccess: envString(env, "NIGHTSHIFT_UPGRADER_ACCESS", "auto"),
     upgraderPermissionMode: envString(env, "NIGHTSHIFT_UPGRADER_PERMISSION_MODE", "allow-and-record"),
+    // Fast path: bump package.json + `npm install <pkg>@<target>` first and only
+    // invoke the coding agent (Tirion) when tests fail.
+    fastPathUpgrade: envFlag(env, "NIGHTSHIFT_FAST_PATH_UPGRADE", true),
 
     // Model used by the Omega agent steps (planner + gatekeeper reasoning).
     modelProvider: envString(env, "NIGHTSHIFT_MODEL_PROVIDER", "policy"),
