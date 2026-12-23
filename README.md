@@ -28,7 +28,7 @@ flowchart LR
 |-------|-----------|--------------|
 | **Scout Agent** | `scout` (agent) → `scan_dependencies` tool | Runs `npm audit --json` and `npm outdated --json` on the target repo (default `./sample-target-app`, or `TARGET_REPO_PATH`), prioritizes updates (vulnerabilities by severity → major bumps → production deps → size of jump), and saves the ordered queue to disk via Omega memory (`FileMemoryStore`) plus a JSON mirror. |
 | **Planner Agent** | `plan` (agent) → `pick_next_package` tool | Picks the next pending package, creates the isolated branch `nightshift/dep-<pkg>` from the base branch, writes the upgrade plan and worker prompt to disk, and marks the queue item `in_progress`. |
-| **Upgrader Worker** | `upgrade` (agent) → `run_upgrader_worker` tool | Invokes `tirion --prompt "<plan>" --format jsonl --access auto --prompt-permission-mode allow-and-record` in headless mode on the dependency branch, then `npm install --no-audit --no-fund` and `npm test`, fixing breakage. Each sub-step is journaled. |
+| **Upgrader Worker** | `upgrade` (agent) → `run_upgrader_worker` tool | Bumps the version, runs `npm install` and `npm test`. Invokes headless Tirion only if the tests fail, passing it the failure output. Set `NIGHTSHIFT_FAST_PATH_UPGRADE=false` to always use Tirion. |
 | **Gatekeeper & Reporter** | `gate` (agent) → `verify_and_report` tool | Re-runs the tests itself, checks the SonarQube Cloud quality gate for project `Yuvraj2637_depguard-night-watch` (org `yuvraj2637`), commits on pass and writes a PR summary draft; on failure it discards the changes, records an honest reason, and moves on. Writes `runs/night-shift.log` and `runs/morning-report.{md,html}`. |
 
 The Omega graph uses real `agentStep`s with a provider (default: a deterministic offline `PolicyModelProvider`; set `NIGHTSHIFT_MODEL_PROVIDER=openai-compatible` to use a Chat Completions endpoint), branch edges, and a `workflowLoopEdge` back to the Planner until the queue is empty or `MAX_PACKAGES` is reached.
@@ -156,6 +156,8 @@ A continuous **6-hour 30-minute** unattended run (`2026-12-23T09:21:22Z` → `20
 - [`docs/evidence/run-2026-12-23/morning-report.md`](docs/evidence/run-2026-12-23/morning-report.md) & [`morning-report.html`](docs/evidence/run-2026-12-23/morning-report.html) — final cycle morning reports.
 - [`docs/evidence/run-2026-12-23/pr-summaries/`](docs/evidence/run-2026-12-23/pr-summaries/) — sample PR summary drafts (`pr-ms.md`, `pr-picocolors.md`).
 
+> **Note:** All 28 upgrades passed tests on the fast path, so Tirion was not invoked in this run. 26 passed with a Sonar gate of `OK` on `main`; 2 passed with a caveat because SonarCloud was unreachable (`fetch failed`, lenient mode). The Dec 17 run shows headless Tirion invocations, including failures and timeouts.
+
 ### Earlier Run — Dec 17–18, 2026 (commit **`c08aa15`**, pre-fast-path)
 An archived, uninterrupted **6-hour 41-minute** overnight run (8 cycles, `2026-12-17T14:53:24Z` → `2026-12-17T21:34:19Z`, run on commit **`c08aa15`**) is kept in [`docs/evidence/`](docs/evidence/):
 - [`docs/evidence/night-shift.log`](docs/evidence/night-shift.log) — continuous timestamped JSONL log across all 8 cycles (captured on commit `c08aa15`, which added `preserveLog` across overnight cycles).
@@ -167,7 +169,9 @@ An archived, uninterrupted **6-hour 41-minute** overnight run (8 cycles, `2026-1
 - **Primary coding agent:** **Tirion** (by Sonar) — used to scaffold and build the project, run SonarQube-checked edits, and executed headlessly at runtime via `tirion --prompt` by the Omega Upgrader worker.
 - **Agent framework:** **Omega** (by Future AGI) — `@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`.
 - **Code quality gate:** **SonarQube Cloud** (Automatic Analysis + live Quality Gate API check).
-- **Helper tool:** **Google Antigravity** — used for planning, repository/SonarQube setup assistance, fixing remaining SonarQube issues, adding `--overnight` mode, and polishing documentation.
+- **Helper tools:**
+  - **Google Antigravity** — used for planning, repository/SonarQube setup assistance, fixing remaining SonarQube issues, implementing review fixes and `--overnight` mode, and polishing documentation.
+  - **Claude** — used for code review, adversarial testing, and fix suggestions.
 
 ## License
 
