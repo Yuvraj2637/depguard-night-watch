@@ -3,22 +3,28 @@ import { writeJsonAtomic, writeTextAtomic, readJson } from "../util/json.js";
 import { StepJournal } from "../journal.js";
 import { checkSonarGate, sonarDashboardUrl } from "./sonar.js";
 import { branchFragment } from "./scout.js";
+import { installedVersion, isVersionIncreased } from "../workspace.js";
 
 /**
- * Turn the local test result and the Sonar verdict into a gate decision.
+ * Turn the local test result, version verification and the Sonar verdict into
+ * a gate decision.
  *
  * Rules:
  * - Local tests are always mandatory.
+ * - On live runs, the target dependency version must actually increase.
  * - A Sonar gate result of ERROR/FAIL always blocks.
- * - `strict` mode (default): the Sonar gate must explicitly report OK. A
- *   missing token, an unreachable API or a never-analyzed project blocks.
+ * - `strict` mode: the Sonar gate must explicitly report OK. A missing token,
+ *   an unreachable API or a never-analyzed project blocks.
  * - `lenient` mode: only an explicit Sonar failure blocks. `skipped`,
  *   `unavailable`, `unauthorized` and `not_analyzed` are recorded as
  *   caveats, so the PR summary never claims an unverified gate passed.
  */
-export function gateDecision({ tests, sonar, mode = "strict" }) {
+export function gateDecision({ tests, sonar, versionCheck = null, mode = "strict" }) {
   const reasons = [];
   if (!tests?.ok) reasons.push({ code: "tests_failed", message: tests?.summary ?? "project tests failed" });
+  if (versionCheck && !versionCheck.ok) {
+    reasons.push({ code: "version_not_upgraded", message: versionCheck.message });
+  }
   if (sonar.state === "failed") {
     reasons.push({ code: "sonar_gate_failed", message: sonar.message });
   } else if (sonar.state !== "passed" && mode === "strict") {
@@ -89,11 +95,10 @@ export function createGatekeeper({ config, exec, git, log, journal, fetchImpl = 
     if (testsOutcome.cached) log.info("gatekeeper", `resuming: gate tests for ${item.name} already completed (journal)`);
 
     const sonarOutcome = await j.runOnce(key("sonar-gate"), async () => {
-      if (!config.sonar.token) {
-        // Kept in the journal as a result, so resume does not query again or
-        // suddenly change its mind because an env var changed mid-run.
-      }
-      const sonar = await checkSonarGate({ sonar: config.sonar, fetchImpl, log, branch });
+      // Query the configured analyzed branch (default: project's main branch).
+      // Local `nightshift/dep-*` branches are never pushed automatically, so
+      // querying them against SonarQube Cloud always returns 404.
+      const sonar = await checkSonarGate({ sonar: config.sonar, fetchImpl, log, branch: config.sonar.branch });
       log[sonar.passed ? "info" : "warn"]("sonar", sonar.message, {
         state: sonar.state, projectKey: sonar.projectKey, organization: sonar.organization, status: sonar.status ?? null
       });
@@ -102,7 +107,39 @@ export function createGatekeeper({ config, exec, git, log, journal, fetchImpl = 
     const sonar = sonarOutcome.value;
     if (sonarOutcome.cached) log.info("sonar", `resuming: Sonar gate for ${item.name} already queried (journal)`);
 
-    const decision = gateDecision({ tests, sonar, mode: config.sonar.mode });
+    const versionOutcome = await j.runOnce(key("verify-version"), async () => {
+      if (config.dryRun) {
+        return {
+          ok: true,
+          skipped: true,
+          before: item.current,
+          after: item.current,
+          source: "dry-run",
+          message: `dry-run: version upgrade check skipped for ${item.name}`
+        };
+      }
+      const detected = installedVersion(config.targetRepo, item.name);
+      const after = detected?.version ?? null;
+      const increased = isVersionIncreased(item.current, after);
+      return {
+        ok: increased,
+        skipped: false,
+        before: item.current,
+        after,
+        target: item.latest,
+        source: detected?.source ?? null,
+        message: increased
+          ? `verified ${item.name} upgraded from ${item.current} to ${after} (${detected.source})`
+          : `${item.name} was not upgraded (still ${after ?? "missing"}, expected > ${item.current})`
+      };
+    }, { meta: { name: item.name, step: "verify-version", branch } });
+    const versionCheck = versionOutcome.value;
+    if (versionOutcome.cached) log.info("gatekeeper", `resuming: version check for ${item.name} already recorded (journal)`);
+    if (!versionCheck.ok) {
+      log.warn("gatekeeper", versionCheck.message, { package: item.name, before: versionCheck.before, after: versionCheck.after });
+    }
+
+    const decision = gateDecision({ tests, sonar, versionCheck, mode: config.sonar.mode });
     let outcome;
 
     if (decision.passed) {
@@ -143,9 +180,10 @@ export function createGatekeeper({ config, exec, git, log, journal, fetchImpl = 
       };
       log.info("gatekeeper", outcome.message, { package: item.name, branch, commit: outcome.commit });
     } else {
-      // Honest failure path: do not leave a half-upgraded tree in progress.
+      // Honest failure path: do not leave a half-upgraded or dirty tree behind.
       const discardOutcome = await j.runOnce(key("discard-and-checkout-base"), async () => {
         await git.run(["reset", "--hard", "HEAD"]);
+        await git.run(["clean", "-fd", "-e", "node_modules"]);
         const currentBranch = await git.currentBranch();
         if (currentBranch !== baseBranch) {
           const result = await git.run(["checkout", baseBranch]);
@@ -180,6 +218,7 @@ export function createGatekeeper({ config, exec, git, log, journal, fetchImpl = 
         ok: tests.ok, summary: tests.summary, exitCode: tests.exitCode ?? null,
         reason: tests.reason ?? null, logFile: tests.logFile ?? null, durationMs: tests.durationMs ?? null
       },
+      versionCheck,
       sonar: {
         state: sonar.state, passed: sonar.passed, status: sonar.status ?? null, message: sonar.message,
         projectKey: sonar.projectKey, organization: sonar.organization, branch: sonar.branch ?? null,
@@ -291,7 +330,8 @@ function buildPrBody({ plan, item, tests, sonar, decision, commit, changedFiles 
   lines.push("");
   lines.push("### Verification");
   lines.push(`- Project tests: ${tests.ok ? "passed" : "failed"} — ${tests.summary ?? ""}`);
-  lines.push(`- SonarQube Cloud \`${sonar.projectKey}\` (org \`${sonar.organization}\`): ${sonar.state}${sonar.status ? ` (status ${sonar.status})` : ""}`);
+  lines.push(`- SonarQube Cloud \`${sonar.projectKey}\` (org \`${sonar.organization}\`, analyzed branch \`${sonar.branch ?? "main"}\`): ${sonar.state}${sonar.status ? ` (status ${sonar.status})` : ""}`);
+  lines.push(`- Quality gate note: reflects the analyzed branch above (local \`${safePlan.branch ?? plan.branch}\` is not pushed automatically).`);
   lines.push(`- Quality gate dashboard: ${sonar.dashboard}`);
   if (decision.caveats.length) lines.push(`- Caveats: ${decision.caveats.join("; ")}`);
   lines.push("");

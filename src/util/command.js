@@ -17,7 +17,8 @@ export async function runCommand(command, args = [], options = {}) {
     input,
     shell = false,
     maxOutputBytes = 4_000_000,
-    signal
+    signal,
+    onSpawn = null
   } = options;
 
   const startedAt = Date.now();
@@ -34,6 +35,14 @@ export async function runCommand(command, args = [], options = {}) {
     } catch (error) {
       resolvePromise({ ok: false, reason: "spawn_error", error: error.message, command, args, cwd, exitCode: null, stdout: "", stderr: "", durationMs: 0 });
       return;
+    }
+
+    if (typeof onSpawn === "function" && child.pid) {
+      try {
+        onSpawn(child);
+      } catch {
+        // Tracking callback must never break command execution.
+      }
     }
 
     const stdout = [];

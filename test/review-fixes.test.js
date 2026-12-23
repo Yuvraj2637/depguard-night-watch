@@ -1,0 +1,109 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { runNightShift } from "../src/workflow.js";
+import { createGit } from "../src/git.js";
+import { runCommand } from "../src/util/command.js";
+import { recordActiveWorker, terminateStaleWorker } from "../src/worker-pid.js";
+import { createFakeExec, fakeSonarFetch, testConfig, SAMPLE_AUDIT, SAMPLE_OUTDATED } from "./helpers.js";
+
+test("no-op coding agent fails gate with version_not_upgraded instead of false pass", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    maxPackages: 1,
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const baseExec = createFakeExec({ audit: SAMPLE_AUDIT, outdated: SAMPLE_OUTDATED });
+  const noopExec = async (command, args = [], options = {}) => {
+    if (command === "tirion") {
+      return { ok: true, reason: "ok", exitCode: 0, stdout: "did nothing", stderr: "", durationMs: 2 };
+    }
+    return await baseExec(command, args, options);
+  };
+  const fetchImpl = fakeSonarFetch("OK");
+
+  const result = await runNightShift({ config, exec: noopExec, fetchImpl });
+  assert.equal(result.ok, true);
+
+  const results = JSON.parse(readFileSync(join(config.paths.stateDir, "results.json"), "utf8")).results;
+  assert.equal(results.ms.status, "failed");
+  assert.equal(results.ms.failureCode, "version_not_upgraded");
+  assert.equal(existsSync(join(config.paths.prDir, "pr-ms.md")), false);
+});
+
+test("SonarQube Cloud query does not send unpushed local dependency branch", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    maxPackages: 1,
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const exec = createFakeExec({ audit: SAMPLE_AUDIT, outdated: SAMPLE_OUTDATED });
+  const fetchImpl = fakeSonarFetch("OK");
+
+  await runNightShift({ config, exec, fetchImpl });
+  assert.equal(fetchImpl.calls.length, 1);
+  assert.doesNotMatch(fetchImpl.calls[0].url, /branch=nightshift/);
+});
+
+test("failed upgrade cleans up untracked junk file before next package runs", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    maxPackages: 2,
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const baseExec = createFakeExec({ audit: SAMPLE_AUDIT, outdated: SAMPLE_OUTDATED });
+  let firstCall = true;
+  const dirtyExec = async (command, args = [], options = {}) => {
+    if (command === "tirion" && firstCall) {
+      firstCall = false;
+      // Fail the first package (ms) while leaving behind an untracked junk file.
+      writeFileSync(join(options.cwd, "junk-from-failed-ms.txt"), "leaked", "utf8");
+      return { ok: false, reason: "exit", exitCode: 1, stdout: "", stderr: "boom", durationMs: 2 };
+    }
+    return await baseExec(command, args, options);
+  };
+
+  await runNightShift({ config, exec: dirtyExec, fetchImpl: fakeSonarFetch("OK") });
+
+  const git = createGit({ exec: runCommand, repo: join(config.paths.runsDir, "workspace", "repo") });
+  const filesOnPicocolors = await git.changedFiles("main", "nightshift/dep-picocolors");
+  assert.equal(filesOnPicocolors.includes("junk-from-failed-ms.txt"), false, "untracked junk from failed ms run must not leak into picocolors commit");
+});
+
+test("git.commitAll excludes node_modules from commits", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const repo = join(config.paths.runsDir, "repo-nm");
+  mkdirSync(join(repo, "node_modules", "fake-pkg"), { recursive: true });
+  writeFileSync(join(repo, "package.json"), '{"name":"nm-test"}\n', "utf8");
+  writeFileSync(join(repo, "node_modules", "fake-pkg", "index.js"), "module.exports = 1;\n", "utf8");
+
+  const git = createGit({ exec: runCommand, repo });
+  await git.ensureRepo({ baseBranch: "main" });
+  writeFileSync(join(repo, "node_modules", "fake-pkg", "extra.js"), "module.exports = 2;\n", "utf8");
+
+  const result = await git.commitAll("should skip node_modules");
+  assert.equal(result.committed, false);
+});
+
+test("terminateStaleWorker kills orphaned process and removes pid file", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const pidFile = join(config.paths.stateDir, "active-worker.json");
+  const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+  await new Promise((resolve) => child.once("spawn", resolve));
+
+  recordActiveWorker(pidFile, {
+    pid: child.pid,
+    command: "node",
+    branch: "nightshift/dep-ms",
+    packageName: "ms"
+  });
+  assert.equal(existsSync(pidFile), true);
+
+  const cleaned = await terminateStaleWorker(pidFile);
+  assert.equal(cleaned.cleaned, true);
+  assert.equal(cleaned.killedPid, child.pid);
+  assert.equal(existsSync(pidFile), false);
+});

@@ -33,13 +33,26 @@ export function createFakeExec({ audit = {}, outdated = {}, testOk = true, agent
         const prompt = args[args.indexOf("--prompt") + 1] ?? "";
         const match = /upgrade dependency `([^`]+)` from (\S+) to (\S+)/.exec(prompt);
         if (match) {
+          const pkgName = match[1];
+          const targetVersion = match[3];
           const pkgPath = join(cwd, "package.json");
           const fs = await import("node:fs");
           const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-          const section = ["dependencies", "devDependencies"].find((s) => pkg[s] && pkg[s][match[1]] !== undefined);
+          const section = ["dependencies", "devDependencies"].find((s) => pkg[s] && pkg[s][pkgName] !== undefined);
           if (section) {
-            pkg[section][match[1]] = `^${match[3]}`;
+            pkg[section][pkgName] = `^${targetVersion}`;
             fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+          }
+          const lockPath = join(cwd, "package-lock.json");
+          if (fs.existsSync(lockPath)) {
+            const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+            if (lock?.packages?.[`node_modules/${pkgName}`]) {
+              lock.packages[`node_modules/${pkgName}`].version = targetVersion;
+            }
+            if (lock?.dependencies?.[pkgName]) {
+              lock.dependencies[pkgName].version = targetVersion;
+            }
+            fs.writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
           }
         }
       }

@@ -3,6 +3,16 @@ import { join } from "node:path";
 
 const GIT_IDENTITY = ["-c", "user.name=DepGuard Night Watch", "-c", "user.email=depguard-night-watch@users.noreply.github.com"];
 
+function isIgnoredPath(porcelainLine) {
+  const filePath = porcelainLine.slice(3).trim();
+  return (
+    filePath === "node_modules" ||
+    filePath.startsWith("node_modules/") ||
+    filePath.includes("/node_modules/") ||
+    filePath.endsWith(".DS_Store")
+  );
+}
+
 /**
  * Git helpers for the target repository. All commands go through the injected
  * runner, and none of them use a shell, so package names and paths are passed
@@ -108,10 +118,12 @@ export function createGit({ exec, repo, log = null }) {
   }
 
   async function commitAll(message) {
-    const dirty = await statusPorcelain();
+    const dirty = (await statusPorcelain()).filter((line) => !isIgnoredPath(line));
     if (dirty.length === 0) return { committed: false, files: [] };
-    const add = await run(["add", "-A"]);
+    const add = await run(["add", "-A", "--", ".", ":!node_modules", ":!*/node_modules", ":!.DS_Store"]);
     if (!add.ok) throw new Error(`git add failed: ${add.stderr.trim() || add.reason}`);
+    const staged = await run(["diff", "--cached", "--name-only"]);
+    if (!staged.ok || staged.stdout.trim() === "") return { committed: false, files: [] };
     const commit = await run([...GIT_IDENTITY, "commit", "-m", message]);
     if (!commit.ok) throw new Error(`git commit failed: ${commit.stderr.trim() || commit.reason}`);
     const head = await run(["rev-parse", "--short", "HEAD"]);

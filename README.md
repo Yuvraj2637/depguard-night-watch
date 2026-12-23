@@ -140,6 +140,8 @@ Authorization: Bearer $SONAR_TOKEN
 
 A brand-new project that has never been analyzed answers `200` with `projectStatus.status = "NONE"`. The report shows that honestly as `not_analyzed`; it is not reported as a pass. Set `SONAR_GATE_MODE=strict` if you want that (or an unreachable API/token) to block approval. Also keep the project's own code free of Sonar issues: no `eval`, no hard-coded credentials, no empty catch blocks with side effects, and no unused imports.
 
+> **Scope note on local branches:** Because `nightshift/dep-<pkg>` branches live only in the local `runs/workspace/repo` copy and are never pushed automatically, the Gatekeeper queries SonarQube Cloud for the configured analyzed branch (`SONAR_BRANCH`, defaulting to `main`) and explicitly notes this in the PR summary draft. It does not claim SonarQube analyzed unpushed local changes.
+
 Real SonarQube Cloud issues caught and resolved on `main` during the hackathon:
 - **`javascript:S3923` (Bug):** Removed duplicate conditional branches in `src/workflow.js` (commit `dc8d3f5`).
 - **`javascript:S8786` (Code Smells):** Simplified backtracking-prone regular expressions in `src/config.js`, `src/reporter.js`, `src/stages/scout.js`, and `src/stages/sonar.js` (commits `76ba0a2`, `dc8d3f5`).
@@ -149,7 +151,7 @@ Real SonarQube Cloud issues caught and resolved on `main` during the hackathon:
 
 An archived, uninterrupted **6-hour 41-minute** overnight run (8 cycles, `2026-12-17T14:53:24Z` → `2026-12-17T21:34:19Z`) is included in [`docs/evidence/`](docs/evidence/):
 - [`docs/evidence/night-shift.log`](docs/evidence/night-shift.log) — continuous timestamped JSONL log across all 8 cycles (note: `runs/night-shift.log` is preserved across overnight cycles via commit `c08aa15`).
-- [`docs/evidence/morning-report.md`](docs/evidence/morning-report.md) — Markdown morning report generated from the run.
+- [`docs/evidence/morning-report.md`](docs/evidence/morning-report.md) — Markdown morning report generated from the run *(captured prior to commit `9307288`, which fixed caveat object formatting in `src/reporter.js`)*.
 - [`docs/evidence/morning-report.html`](docs/evidence/morning-report.html) — styled one-page HTML morning report.
 
 ## Tools & Disclosure

@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { writeFileSync, existsSync, readFileSync } from "node:fs";
 import { StepJournal } from "../journal.js";
 import { branchFragment } from "./scout.js";
+import { clearActiveWorker, recordActiveWorker, terminateStaleWorker } from "../worker-pid.js";
 
 /**
  * The Upgrader Worker stage. It does its work in independently journaled
@@ -42,13 +43,28 @@ export function createUpgrader({ config, exec, log, journal, clock = () => new D
       log.info("upgrader", `[dry-run] would run ${config.upgraderCommand} --prompt for ${item.name} on ${branch}`);
       return { ok: true, dryRun: true, summary: `dry-run: skipped coding agent for ${item.name}`, outputTail: "" };
     }
+    const pidFile = join(config.paths.stateDir, "active-worker.json");
+    await terminateStaleWorker(pidFile, log);
     const { command, args } = agentArgv(prompt);
     log.info("upgrader", `launching coding agent for ${item.name}`, { command, branch });
-    const run = await exec(command, args, {
-      cwd: config.targetRepo,
-      timeoutMs: config.upgraderTimeoutMs,
-      env: { ...process.env, TIRION_NIGHTSHIFT_BRANCH: branch, NIGHTSHIFT_PACKAGE: item.name }
-    });
+    let run;
+    try {
+      run = await exec(command, args, {
+        cwd: config.targetRepo,
+        timeoutMs: config.upgraderTimeoutMs,
+        env: { ...process.env, TIRION_NIGHTSHIFT_BRANCH: branch, NIGHTSHIFT_PACKAGE: item.name },
+        onSpawn: (child) => {
+          recordActiveWorker(pidFile, {
+            pid: child.pid,
+            command,
+            branch,
+            packageName: item.name
+          });
+        }
+      });
+    } finally {
+      clearActiveWorker(pidFile);
+    }
     const outputTail = `${run.stdout}\n${run.stderr}`.trim().slice(-4000);
     const missingTool = run.reason === "not_found";
     const summary = run.ok

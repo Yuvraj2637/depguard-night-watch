@@ -20,6 +20,7 @@ import { runCommand } from "./util/command.js";
 import { readJson, writeJsonAtomic } from "./util/json.js";
 import { createGit } from "./git.js";
 import { prepareWorkspace, readPackageJson, installedVersion } from "./workspace.js";
+import { terminateStaleWorker } from "./worker-pid.js";
 import { StepJournal } from "./journal.js";
 import { DependencyQueue } from "./queue.js";
 import { RunStateStore } from "./runstate.js";
@@ -180,6 +181,7 @@ export async function runNightShift({
   if (fresh) clearRunArtifacts(config.paths, { preserveLog });
 
   const log = new NightLog({ file: config.paths.logFile, clock, sink: logSink });
+  await terminateStaleWorker(join(config.paths.stateDir, "active-worker.json"), log);
   const detected = detectResume(config.paths);
 
   if (detected.alreadyFinished && !fresh) {
@@ -520,6 +522,7 @@ async function markForcedFailure({ config, git, log, journal, queue, runState, r
   // Clean up the working tree/branch so the next package starts from base.
   await journal.runOnce(key("discard-and-checkout-base"), async () => {
     await git.run(["reset", "--hard", "HEAD"]);
+    await git.run(["clean", "-fd", "-e", "node_modules"]);
     const currentBranch = await git.currentBranch();
     if (currentBranch !== config.baseBranch) {
       const result = await git.run(["checkout", config.baseBranch]);
@@ -533,7 +536,7 @@ async function markForcedFailure({ config, git, log, journal, queue, runState, r
     await queue.markFailed(item.name, { branch, failureCode: code, failureReason: message });
     if (!runState.state.processed.includes(item.name)) runState.state.processed.push(item.name);
     await runState.save();
-    writeResultSummary(config, item, { status: "failed", failureCode: code, failureReason: message, message, reasons: [reason], caveats: [reason], tests: { ok: false, summary: "upgrader stage failed" }, sonar: { state: "not_run", passed: false, message: "gate not reached because the worker stage failed" } });
+    writeResultSummary(config, item, { status: "failed", failureCode: code, failureReason: message, message, reasons: [reason], caveats: [message], tests: { ok: false, summary: "upgrader stage failed" }, sonar: { state: "not_run", passed: false, message: "gate not reached because the worker stage failed" } });
     const next = queue.nextPending();
     const maxReached = runState.state.processed.length >= config.maxPackages;
     return { done: maxReached || !next, stopReason: maxReached ? "max_packages_reached" : !next ? "queue_empty" : null, processed: [...runState.state.processed], nextPackage: next?.name ?? null };
