@@ -1,8 +1,26 @@
 # DepGuard Night Watch
 
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=Yuvraj2637_depguard-night-watch&metric=alert_status)](https://sonarcloud.io/project/overview?id=Yuvraj2637_depguard-night-watch)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A crash-safe, four-stage Omega agent workflow that upgrades dependencies overnight, gated by tests and the SonarQube Cloud quality gate, and leaves a timestamped log plus a morning report for a human to review.
 
 Built on the installed `@future-agi/omega-core`, `@future-agi/omega-sdk`, and `@future-agi/omega-memory` packages (Node.js ESM, `node --test`).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  S["1. Scout Agent\n(npm audit + outdated)"] --> Q["Omega Memory\n(FileMemoryStore + queue)"]
+  Q --> P["2. Planner Agent\n(branch nightshift/dep-pkg)"]
+  P --> U["3. Upgrader Worker\n(tirion --prompt headless)"]
+  U --> G["4. Gatekeeper & Reporter\n(npm test + SonarQube Cloud)"]
+  G -->|Passed| PR["Commit on branch +\nPR Summary Draft"]
+  G -->|Failed / Timeout| FAIL["Discard + Log Honest Reason\n(never touches main)"]
+  PR --> R["Morning Report\n(.md / .html + night-shift.log)"]
+  FAIL --> R
+  G -.->|Next package| P
+```
 
 ## The four stages
 
@@ -25,9 +43,10 @@ Two layers of durable state make a hard kill (`SIGKILL`, power loss) resumable w
 The queue itself lives in an Omega memory record (one record for the whole ordered queue, so every transition is a single atomic `put`/`update`) and is mirrored to `runs/dependency-queue.json`.
 
 ```
-npm start            # start, or automatically resume an interrupted run
-npm run status       # show run state, queue, checkpoint and resume status
-npm start -- --fresh # discard saved state and start over
+npm start               # start, or automatically resume an interrupted run
+npm run start:overnight # run in a crash-safe 6.5h watch loop (--duration-hours, --interval-ms)
+npm run status          # show run state, queue, checkpoint and resume status
+npm start -- --fresh    # discard saved state and start over
 ```
 
 ## Setup
@@ -120,3 +139,26 @@ Authorization: Bearer $SONAR_TOKEN
 ```
 
 A brand-new project that has never been analyzed answers `200` with `projectStatus.status = "NONE"`. The report shows that honestly as `not_analyzed`; it is not reported as a pass. Set `SONAR_GATE_MODE=strict` if you want that (or an unreachable API/token) to block approval. Also keep the project's own code free of Sonar issues: no `eval`, no hard-coded credentials, no empty catch blocks with side effects, and no unused imports.
+
+Real SonarQube Cloud issues caught and resolved on `main` during the hackathon:
+- **`javascript:S3923` (Bug):** Removed duplicate conditional branches in `src/workflow.js` (commit `dc8d3f5`).
+- **`javascript:S8786` (Code Smells):** Simplified backtracking-prone regular expressions in `src/config.js`, `src/reporter.js`, `src/stages/scout.js`, and `src/stages/sonar.js` (commits `76ba0a2`, `dc8d3f5`).
+- **Live dashboard:** [SonarQube Cloud — `Yuvraj2637_depguard-night-watch`](https://sonarcloud.io/project/overview?id=Yuvraj2637_depguard-night-watch).
+
+## Unattended 6h 41m Run Evidence
+
+An archived, uninterrupted **6-hour 41-minute** overnight run (8 cycles, `2026-12-17T14:53:24Z` → `2026-12-17T21:34:19Z`) is included in [`docs/evidence/`](docs/evidence/):
+- [`docs/evidence/night-shift.log`](docs/evidence/night-shift.log) — continuous timestamped JSONL log across all 8 cycles (note: `runs/night-shift.log` is preserved across overnight cycles via commit `c08aa15`).
+- [`docs/evidence/morning-report.md`](docs/evidence/morning-report.md) — Markdown morning report generated from the run.
+- [`docs/evidence/morning-report.html`](docs/evidence/morning-report.html) — styled one-page HTML morning report.
+
+## Tools & Disclosure
+
+- **Primary coding agent:** **Tirion** (by Sonar) — used to scaffold and build the project, run SonarQube-checked edits, and executed headlessly at runtime via `tirion --prompt` by the Omega Upgrader worker.
+- **Agent framework:** **Omega** (by Future AGI) — `@future-agi/omega-core`, `@future-agi/omega-sdk`, `@future-agi/omega-memory`.
+- **Code quality gate:** **SonarQube Cloud** (Automatic Analysis + live Quality Gate API check).
+- **Helper tool:** **Google Antigravity** — used for planning, repository/SonarQube setup assistance, fixing remaining SonarQube issues, adding `--overnight` mode, and polishing documentation.
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

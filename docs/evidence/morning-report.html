@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DepGuard Night Watch — Morning Report</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; background: #0e1320; color: #e6ebf5; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: -0.02em; }
+  .sub { color: #9aa7bd; margin-bottom: 24px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 20px 0 28px; }
+  .stat { background: #161d2e; border: 1px solid #263149; border-radius: 10px; padding: 14px 16px; }
+  .stat .n { font-size: 26px; font-weight: 700; }
+  .stat .l { color: #9aa7bd; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+  table { width: 100%; border-collapse: collapse; margin: 16px 0 28px; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #263149; }
+  th { color: #9aa7bd; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+  code { background: #1b2438; padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.ok { background: #123524; color: #6ee7a8; }
+  .badge.bad { background: #3a1519; color: #ff8a8a; }
+  .badge.wait { background: #332b13; color: #f5d47a; }
+  .card { background: #161d2e; border: 1px solid #263149; border-radius: 10px; padding: 14px 18px; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 16px; }
+  .card ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+  .meta { color: #9aa7bd; font-size: 13px; line-height: 1.7; }
+  a { color: #7cb7ff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>DepGuard Night Watch</h1>
+  <div class="sub">Morning report generated 2026-12-17T21:34:18.945Z · run <code>night_25fe8aaa-acfc-4562-a5b1-e2e1bde08532</code></div>
+  <div class="meta">
+    <div><strong>Target repository:</strong> <code>/home/uvhihu/Desktop/Nightshift/sample-target-app</code></div>
+    <div><strong>Working copy:</strong> <code>/home/uvhihu/Desktop/Nightshift/runs/workspace/repo</code></div>
+    <div><strong>Base branch:</strong> <code>main</code> · <strong>Mode:</strong> live</div>
+    <div><strong>SonarQube Cloud:</strong> <code>Yuvraj2637_depguard-night-watch</code> (org <code>yuvraj2637</code>, mode <code>lenient</code>) · <a href="https://sonarcloud.io/dashboard?id=Yuvraj2637_depguard-night-watch">dashboard</a></div>
+    <div><strong>Last scan:</strong> 2026-12-17T21:23:25.506Z · npm audit ok · npm outdated ok</div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="n">2</div><div class="l">Queued</div></div>
+    <div class="stat"><div class="n">0</div><div class="l">Passed</div></div>
+    <div class="stat"><div class="n">2</div><div class="l">Failed</div></div>
+    <div class="stat"><div class="n">0</div><div class="l">Remaining</div></div>
+  </div>
+  <h2>Dependency queue</h2>
+  <table>
+  <thead><tr><th>Package</th><th>Update</th><th>Type / Kind</th><th>Security</th><th>Branch</th><th>Status</th><th>Commit</th><th>Sonar</th></tr></thead>
+  <tbody><tr>
+  <td><code>ms</code></td>
+  <td>2.0.0 → 2.1.3</td>
+  <td>minor / prod</td>
+  <td>—</td>
+  <td><code>nightshift/dep-ms</code></td>
+  <td><span class="badge bad">failed</span></td>
+  <td>—</td>
+  <td>not_run</td>
+</tr>
+<tr>
+  <td><code>picocolors</code></td>
+  <td>1.0.0 → 1.1.1</td>
+  <td>minor / prod</td>
+  <td>—</td>
+  <td><code>nightshift/dep-picocolors</code></td>
+  <td><span class="badge bad">failed</span></td>
+  <td>—</td>
+  <td>not_run</td>
+</tr></tbody></table>
+  <h2>Details</h2>
+  <div class="card">
+  <h3><code>ms</code> <span class="badge bad">failed</span></h3>
+  <ul><li><strong>Upgrade:</strong> <code>2.0.0</code> → <code>2.1.3</code> (minor, prod)</li><li><strong>Branch:</strong> <code>nightshift/dep-ms</code></li><li><strong>Tests:</strong> failed — upgrader stage failed</li><li><strong>Sonar gate:</strong> not_run — gate not reached because the worker stage failed</li><li><strong>Failure (upgrader_failed):</strong> Upgrader worker failed for ms: coding agent failed (exit 1)</li><li><strong>Caveat:</strong> [object Object]</li><li><strong>Outcome:</strong> Upgrader worker failed for ms: coding agent failed (exit 1)</li></ul>
+</div>
+<div class="card">
+  <h3><code>picocolors</code> <span class="badge bad">failed</span></h3>
+  <ul><li><strong>Upgrade:</strong> <code>1.0.0</code> → <code>1.1.1</code> (minor, prod)</li><li><strong>Branch:</strong> <code>nightshift/dep-picocolors</code></li><li><strong>Tests:</strong> failed — upgrader stage failed</li><li><strong>Sonar gate:</strong> not_run — gate not reached because the worker stage failed</li><li><strong>Failure (upgrader_failed):</strong> Upgrader worker failed for picocolors: coding agent failed (exit 1)</li><li><strong>Caveat:</strong> [object Object]</li><li><strong>Outcome:</strong> Upgrader worker failed for picocolors: coding agent failed (exit 1)</li></ul>
+</div>
+  <h2>Artifacts</h2>
+  <ul class="meta">
+    <li>Timestamped log: <code>/home/uvhihu/Desktop/Nightshift/runs/night-shift.log</code></li>
+    <li>Markdown report: <code>/home/uvhihu/Desktop/Nightshift/runs/morning-report.md</code></li>
+    <li>PR summary drafts: <code>/home/uvhihu/Desktop/Nightshift/runs/pr-summaries</code></li>
+  </ul>
+</main>
+</body>
+</html>
