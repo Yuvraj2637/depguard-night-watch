@@ -88,3 +88,69 @@ test("runOvernight resumes toward the original deadline after a crash", async ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("runOvernight archives cycle 1 commit and PR draft before cycle 2 fails and clears workspace", async () => {
+  const { existsSync } = await import("node:fs");
+  const { runNightShift } = await import("../src/workflow.js");
+  const { createGit } = await import("../src/git.js");
+  const { runCommand } = await import("../src/util/command.js");
+  const { createFakeExec, fakeSonarFetch, SAMPLE_AUDIT, SAMPLE_OUTDATED } = await import("./helpers.js");
+
+  const dir = mkdtempSync(join(tmpdir(), "nightshift-overnight-archive-"));
+  try {
+    const config = loadConfig({
+      overrides: {
+        runsDir: dir,
+        maxPackages: 1,
+        targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+      }
+    });
+    config.sonar = { ...config.sonar, token: "test-token", mode: "lenient" };
+    let now = 10_000_000;
+    let cycleCall = 0;
+
+    const result = await runOvernight({
+      config,
+      fresh: true,
+      durationHours: 1 / 3600 * 3, // 3 seconds -> 2 cycles at interval 4s
+      intervalMs: 4000,
+      clock: () => now,
+      sleepFn: async (ms) => { now += ms; },
+      checkSonarFn: async () => ({ state: "passed", status: "OK" }),
+      runShiftFn: async (opts) => {
+        cycleCall += 1;
+        const exec = createFakeExec({
+          audit: SAMPLE_AUDIT,
+          outdated: SAMPLE_OUTDATED,
+          agentOk: cycleCall === 1 // cycle 1 passes, cycle 2 fails
+        });
+        return await runNightShift({
+          ...opts,
+          exec,
+          fetchImpl: fakeSonarFetch("OK")
+        });
+      }
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.state.cycles.length, 2);
+
+    const cycle1Pr = join(dir, "cycles", "cycle-1", "pr-summaries", "pr-ms.md");
+    const cycle1Repo = join(dir, "cycles", "cycle-1", "workspace", "repo");
+    assert.equal(existsSync(cycle1Pr), true, "cycle 1 PR draft must survive cycle 2 reset");
+    assert.equal(existsSync(join(cycle1Repo, ".git")), true, "cycle 1 workspace git repo must survive cycle 2 reset");
+
+    const git = createGit({ exec: runCommand, repo: cycle1Repo });
+    const commits = await git.logOneline("main", "nightshift/dep-ms");
+    assert.ok(commits.length >= 1, "cycle 1 upgrade commit must still exist in archived workspace");
+
+    const summary = readFileSync(join(dir, "night-summary.md"), "utf8");
+    assert.match(summary, /## Cycle 1/);
+    assert.match(summary, /## Cycle 2/);
+    assert.match(summary, /✅ \*\*ms\*\* — passed/);
+    assert.match(summary, /pr-ms\.md/);
+    assert.match(summary, /❌ \*\*ms\*\* — failed/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
