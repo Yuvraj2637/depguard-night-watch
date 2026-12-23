@@ -32,6 +32,41 @@ test("no-op coding agent fails gate with version_not_upgraded instead of false p
   assert.equal(existsSync(join(config.paths.prDir, "pr-ms.md")), false);
 });
 
+test("partial upgrade below target version fails gate with version_not_upgraded", async () => {
+  const config = testConfig(process.env.TMPDIR ?? "/tmp", {
+    maxPackages: 1,
+    targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+  });
+  const baseExec = createFakeExec({ audit: SAMPLE_AUDIT, outdated: SAMPLE_OUTDATED });
+  const partialExec = async (command, args = [], options = {}) => {
+    if (command === "tirion") {
+      // Bump ms from 2.0.0 to 2.0.1 instead of exact target 2.1.3.
+      const pkgPath = join(options.cwd, "package.json");
+      const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+      pkg.dependencies.ms = "^2.0.1";
+      writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+      const lockPath = join(options.cwd, "package-lock.json");
+      if (existsSync(lockPath)) {
+        const lock = JSON.parse(readFileSync(lockPath, "utf8"));
+        if (lock?.packages?.["node_modules/ms"]) lock.packages["node_modules/ms"].version = "2.0.1";
+        if (lock?.dependencies?.ms) lock.dependencies.ms.version = "2.0.1";
+        writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`, "utf8");
+      }
+      return { ok: true, reason: "ok", exitCode: 0, stdout: "partial bump", stderr: "", durationMs: 2 };
+    }
+    return await baseExec(command, args, options);
+  };
+
+  const result = await runNightShift({ config, exec: partialExec, fetchImpl: fakeSonarFetch("OK") });
+  assert.equal(result.ok, true);
+
+  const results = JSON.parse(readFileSync(join(config.paths.stateDir, "results.json"), "utf8")).results;
+  assert.equal(results.ms.status, "failed");
+  assert.equal(results.ms.failureCode, "version_not_upgraded");
+  assert.match(results.ms.failureReason, /expected exact target 2\.1\.3/);
+  assert.equal(existsSync(join(config.paths.prDir, "pr-ms.md")), false);
+});
+
 test("SonarQube Cloud query does not send unpushed local dependency branch", async () => {
   const config = testConfig(process.env.TMPDIR ?? "/tmp", {
     maxPackages: 1,

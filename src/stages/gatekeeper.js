@@ -4,6 +4,7 @@ import { StepJournal } from "../journal.js";
 import { checkSonarGate, sonarDashboardUrl } from "./sonar.js";
 import { branchFragment } from "./scout.js";
 import { installedVersion, isVersionIncreased } from "../workspace.js";
+import { compareSemver } from "../semver.js";
 
 /**
  * Turn the local test result, version verification and the Sonar verdict into
@@ -121,16 +122,21 @@ export function createGatekeeper({ config, exec, git, log, journal, fetchImpl = 
       const detected = installedVersion(config.targetRepo, item.name);
       const after = detected?.version ?? null;
       const increased = isVersionIncreased(item.current, after);
+      const matchesTarget = Boolean(after) && compareSemver(after, item.latest) === 0;
+      const ok = increased && matchesTarget;
+      const message = ok
+        ? `verified ${item.name} upgraded from ${item.current} to exact target ${after} (${detected.source})`
+        : increased
+          ? `${item.name} upgraded to ${after}, but expected exact target ${item.latest}`
+          : `${item.name} was not upgraded (still ${after ?? "missing"}, expected ${item.latest})`;
       return {
-        ok: increased,
+        ok,
         skipped: false,
         before: item.current,
         after,
         target: item.latest,
         source: detected?.source ?? null,
-        message: increased
-          ? `verified ${item.name} upgraded from ${item.current} to ${after} (${detected.source})`
-          : `${item.name} was not upgraded (still ${after ?? "missing"}, expected > ${item.current})`
+        message
       };
     }, { meta: { name: item.name, step: "verify-version", branch } });
     const versionCheck = versionOutcome.value;
