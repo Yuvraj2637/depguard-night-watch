@@ -147,9 +147,17 @@ Real SonarQube Cloud issues caught and resolved on `main` during the hackathon:
 - **`javascript:S8786` (Code Smells):** Simplified backtracking-prone regular expressions in `src/config.js`, `src/reporter.js`, `src/stages/scout.js`, and `src/stages/sonar.js` (commits `76ba0a2`, `dc8d3f5`).
 - **Live dashboard:** [SonarQube Cloud — `Yuvraj2637_depguard-night-watch`](https://sonarcloud.io/project/overview?id=Yuvraj2637_depguard-night-watch).
 
-## Unattended 6h 41m Run Evidence
+## Unattended Overnight Run Evidence
 
-An archived, uninterrupted **6-hour 41-minute** overnight run (8 cycles, `2026-12-17T14:53:24Z` → `2026-12-17T21:34:19Z`, run on commit **`c08aa15`**) is included in [`docs/evidence/`](docs/evidence/):
+### Latest Run — Dec 23, 2026 (commit **`47536bd`**, **14/14 cycles · 28/28 passed · 0 failed**)
+A continuous **6-hour 30-minute** unattended run (`2026-12-23T09:21:22Z` → `2026-12-23T15:51:40Z`, 14 cycles, every cycle archived in `runs/cycles/cycle-<n>/`) is in [`docs/evidence/run-2026-12-23/`](docs/evidence/run-2026-12-23/):
+- [`docs/evidence/run-2026-12-23/night-summary.md`](docs/evidence/run-2026-12-23/night-summary.md) — full summary across all 14 cycles (28 passed upgrades, 0 failures, commit SHAs & PR draft paths).
+- [`docs/evidence/run-2026-12-23/night-shift.log`](docs/evidence/run-2026-12-23/night-shift.log) — continuous timestamped JSONL log across all 14 cycles.
+- [`docs/evidence/run-2026-12-23/morning-report.md`](docs/evidence/run-2026-12-23/morning-report.md) & [`morning-report.html`](docs/evidence/run-2026-12-23/morning-report.html) — final cycle morning reports.
+- [`docs/evidence/run-2026-12-23/pr-summaries/`](docs/evidence/run-2026-12-23/pr-summaries/) — sample PR summary drafts (`pr-ms.md`, `pr-picocolors.md`).
+
+### Earlier Run — Dec 17–18, 2026 (commit **`c08aa15`**, pre-fast-path)
+An archived, uninterrupted **6-hour 41-minute** overnight run (8 cycles, `2026-12-17T14:53:24Z` → `2026-12-17T21:34:19Z`, run on commit **`c08aa15`**) is kept in [`docs/evidence/`](docs/evidence/):
 - [`docs/evidence/night-shift.log`](docs/evidence/night-shift.log) — continuous timestamped JSONL log across all 8 cycles (captured on commit `c08aa15`, which added `preserveLog` across overnight cycles).
 - [`docs/evidence/morning-report.md`](docs/evidence/morning-report.md) — Markdown morning report generated from the final cycle *(captured on commit `c08aa15`, prior to commit `9307288`'s caveat-formatting fix and prior to overnight cycle archiving in `runs/cycles/cycle-<n>/` + `runs/night-summary.md`)*.
 - [`docs/evidence/morning-report.html`](docs/evidence/morning-report.html) — styled one-page HTML morning report *(commit `c08aa15`)*.
