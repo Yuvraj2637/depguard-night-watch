@@ -196,24 +196,28 @@ export async function runOvernight({
 
   let lastResult = null;
   while (!signal?.aborted) {
-    // Safety net: if a previous cycle was completed before a crash and not yet
-    // archived before the next fresh reset, archive it now without overwriting.
-    if (state.cycle > 0) {
-      archiveCycle(config, state.cycle, log);
+    const unfinishedCycle =
+      state.cycle > 0 && !state.cycles.some((entry) => entry.cycle === state.cycle);
+
+    if (!unfinishedCycle) {
+      // Safety net: if a previous cycle finished before a crash and was not yet
+      // archived before the next fresh reset, archive it now without overwriting.
+      if (state.cycle > 0) {
+        archiveCycle(config, state.cycle, log);
+      }
+      state.cycle += 1;
+      writeJsonAtomic(stateFile, state);
     }
 
-    state.cycle += 1;
-    writeJsonAtomic(stateFile, state);
-
-    const cycleFresh = state.cycle > 1;
-    log.info("overnight", `starting watch cycle ${state.cycle}`, {
-      resumeExistingRun: !cycleFresh && resumed
+    const cycleFresh = !unfinishedCycle && state.cycle > 1;
+    log.info("overnight", unfinishedCycle ? `resuming unfinished watch cycle ${state.cycle}` : `starting watch cycle ${state.cycle}`, {
+      resumeExistingRun: unfinishedCycle || (!cycleFresh && resumed)
     });
 
     lastResult = await runShiftFn({
       config,
-      fresh: cycleFresh ? true : fresh,
-      preserveLog: cycleFresh
+      fresh: unfinishedCycle ? false : cycleFresh ? true : fresh,
+      preserveLog: unfinishedCycle || cycleFresh
     });
     const sonar = await checkSonarFn({ sonar: config.sonar });
     const archive = archiveCycle(config, state.cycle, log);

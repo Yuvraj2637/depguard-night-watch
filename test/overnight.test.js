@@ -154,3 +154,96 @@ test("runOvernight archives cycle 1 commit and PR draft before cycle 2 fails and
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("runOvernight resumes an interrupted cycle without repeating finished packages", async () => {
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { runNightShift } = await import("../src/workflow.js");
+  const { createFakeExec, fakeSonarFetch, SAMPLE_AUDIT, SAMPLE_OUTDATED } = await import("./helpers.js");
+
+  const dir = mkdtempSync(join(tmpdir(), "nightshift-overnight-interrupt-"));
+  try {
+    const config = loadConfig({
+      overrides: {
+        runsDir: dir,
+        maxPackages: 2,
+        targetRepo: new URL("../sample-target-app", import.meta.url).pathname
+      }
+    });
+    mkdirSync(config.paths.stateDir, { recursive: true });
+    config.sonar = { ...config.sonar, token: "test-token", mode: "lenient" };
+    let now = 20_000_000;
+    const workerPackages = [];
+
+    const firstExec = createFakeExec({
+      audit: SAMPLE_AUDIT,
+      outdated: SAMPLE_OUTDATED,
+      onCall: ({ command, args }) => {
+        if (command === "tirion") {
+          const prompt = args[args.indexOf("--prompt") + 1] ?? "";
+          const match = /upgrade dependency `([^`]+)`/.exec(prompt);
+          if (match) workerPackages.push(match[1]);
+          if (match?.[1] === "picocolors") {
+            throw new Error("simulated kill mid-picocolors");
+          }
+        }
+      }
+    });
+
+    // Simulate cycle 1 starting, passing ms, and being killed during picocolors.
+    writeFileSync(
+      join(config.paths.stateDir, "overnight.json"),
+      JSON.stringify({
+        startedAt: new Date(now).toISOString(),
+        deadlineMs: now + 1000,
+        deadlineAt: new Date(now + 1000).toISOString(),
+        cycle: 1,
+        cycles: [],
+        status: "running"
+      }),
+      "utf8"
+    );
+    await runNightShift({ config, exec: firstExec, fetchImpl: fakeSonarFetch("OK") });
+    assert.deepEqual(workerPackages, ["ms", "picocolors"]);
+
+    // Restore checkpoint phase to running as if hard-killed with SIGKILL (no
+    // cycle-1 entry in overnight.json's cycles[] yet).
+    const ckPath = config.paths.checkpointFile;
+    const ck = JSON.parse(readFileSync(ckPath, "utf8"));
+    ck.checkpoint.phase = "after_superstep";
+    writeFileSync(ckPath, JSON.stringify(ck), "utf8");
+
+    // Resume via runOvernight: ms must NOT be invoked again, and cycle 1 must
+    // appear in night-summary.md.
+    const resumedPackages = [];
+    const resumeExec = createFakeExec({
+      audit: SAMPLE_AUDIT,
+      outdated: SAMPLE_OUTDATED,
+      onCall: ({ command, args }) => {
+        if (command === "tirion") {
+          const prompt = args[args.indexOf("--prompt") + 1] ?? "";
+          const match = /upgrade dependency `([^`]+)`/.exec(prompt);
+          if (match) resumedPackages.push(match[1]);
+        }
+      }
+    });
+
+    const resumed = await runOvernight({
+      config,
+      fresh: false,
+      durationHours: 1 / 3600 * 1,
+      intervalMs: 1000,
+      clock: () => now + 2000,
+      sleepFn: async (ms) => { now += ms; },
+      checkSonarFn: async () => ({ state: "passed", status: "OK" }),
+      runShiftFn: async (opts) => await runNightShift({ ...opts, exec: resumeExec, fetchImpl: fakeSonarFetch("OK") })
+    });
+
+    assert.equal(resumed.ok, true);
+    assert.equal(resumedPackages.includes("ms"), false, "ms already passed in cycle 1 and must not be repeated on resume");
+    const summary = readFileSync(join(dir, "night-summary.md"), "utf8");
+    assert.match(summary, /## Cycle 1/);
+    assert.match(summary, /✅ \*\*ms\*\* — passed/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
